@@ -30,7 +30,13 @@ jobs:
 
       - name: Configure Defconfig
         run: |
-          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/courbet-perf_defconfig
+          DEF=$(find arch/arm64/configs -name "*courbet*defconfig" | sed 's|arch/arm64/configs/||' | head -n 1)
+          echo "Bulunan Defconfig: $DEF"
+          if [ -n "$DEF" ]; then
+            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 "$DEF"
+          else
+            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/sdmsteppe-perf_defconfig vendor/xiaomi/sm6150-common.config vendor/xiaomi/courbet.config
+          fi
           ./scripts/config --file out/.config -e CONFIG_KSU -d CONFIG_KSU_WITH_KPROBES
 
       - name: Compile Kernel
