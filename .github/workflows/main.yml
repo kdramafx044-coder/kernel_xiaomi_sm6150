@@ -28,8 +28,20 @@ jobs:
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
-          sed -i '/ksu_handle_/d' fs/stat.c fs/read_write.c fs/exec.c fs/open.c drivers/input/input.c 2>/dev/null || true
+          # 1. Eski 1.0.6 kanca cagrilarina zararsiz bos karsiliklar ekle (sozdizimi bozulmaz, bootloop olmaz)
+          cat << 'EOF' > drivers/kernelsu/legacy_stubs.c
+          #include <linux/fs.h>
+          #include <linux/types.h>
+          int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags) { return 0; }
+          int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos) { return 0; }
+          int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags) { return 0; }
+          int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags) { return 0; }
+          int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags) { return 0; }
+          int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value) { return 0; }
+          EOF
+          echo 'obj-y += legacy_stubs.o' >> drivers/kernelsu/Makefile
 
+          # 2. Yeni KSU-Next v3.4.0-legacy icin resmi ksu_handle_sys_reboot kancasini kernel/reboot.c icine ekle
           python3 -c '
           with open("kernel/reboot.c", "r") as f:
               code = f.read()
@@ -43,6 +55,7 @@ jobs:
               f.write(code)
           '
 
+          # 3. Linux 4.14 uyumluluk tanimlari
           if [ -f drivers/kernelsu/policy/uid_policy.c ]; then
             sed -i '1i #include <linux/poll.h>\n#ifndef __poll_t\ntypedef unsigned __bitwise __poll_t;\n#endif\n#ifndef EPOLLIN\n#define EPOLLIN POLLIN\n#endif\n#ifndef EPOLLRDNORM\n#define EPOLLRDNORM POLLRDNORM\n#endif' drivers/kernelsu/policy/uid_policy.c
           fi
