@@ -21,7 +21,9 @@ jobs:
         run: |
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
-          git clone -b legacy --depth=1 https://github.com KernelSU
+          GH="https://github.com"
+          REPO="/KernelSU-Next/KernelSU-Next.git"
+          git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
           ln -sf ../KernelSU/kernel drivers/kernelsu
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
@@ -37,7 +39,9 @@ jobs:
 
       - name: Package with AnyKernel3
         run: |
-          git clone --depth=1 https://github.com AnyKernel3
+          GH="https://github.com"
+          AK="/KernelSU-Next/AnyKernel3.git"
+          git clone --depth=1 "${GH}${AK}" AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
