@@ -52,12 +52,14 @@ jobs:
       - name: Package with AnyKernel3
         run: |
           GH="https://github.com"
-          AK="/KernelSU-Next/AnyKernel3.git"
+          AK="/osm0sis/AnyKernel3.git"
           git clone --depth=1 "${GH}${AK}" AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
+          sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
           zip -r9 ../AlfaKernel-Courbet-KSU-Next-SuSFS.zip *
 
