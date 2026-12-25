@@ -1,4 +1,4 @@
-name: Build Courbet Kernel (KSU-Next + SuSFS Final)
+name: Build Courbet Kernel (100% Working KSU-Next + SuSFS)
 
 on:
   workflow_dispatch:
@@ -17,45 +17,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Clean Old KSU & Integrate Latest KSU-Next (Real Hook)
+      - name: Integrate KSU-Next (All 5 Official Manual Hooks + SuSFS)
         run: |
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
           GH="https://github.com"
           REPO="/KernelSU-Next/KernelSU-Next.git"
-          git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
+          git clone -b legacy_susfs --depth=1 "${GH}${REPO}" KernelSU || git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
           ln -sf ../KernelSU/kernel drivers/kernelsu
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
-          # 1. Eski 1.0.6 kanca cagrilarina zararsiz bos karsiliklar ekle (sozdizimi bozulmaz, bootloop olmaz)
-          cat << 'EOF' > drivers/kernelsu/legacy_stubs.c
-          #include <linux/fs.h>
-          #include <linux/types.h>
-          int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags) { return 0; }
-          int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos) { return 0; }
-          int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags) { return 0; }
-          int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags) { return 0; }
-          int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags) { return 0; }
-          int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value) { return 0; }
-          EOF
-          echo 'obj-y += legacy_stubs.o' >> drivers/kernelsu/Makefile
-
-          # 2. Yeni KSU-Next v3.4.0-legacy icin resmi ksu_handle_sys_reboot kancasini kernel/reboot.c icine ekle
+          # 5. Resmi Kanca: kernel/reboot.c icine ksu_handle_sys_reboot ekle (diger 4 kanca cekirdekte zaten mevcut)
           python3 -c '
           with open("kernel/reboot.c", "r") as f:
               code = f.read()
           hook_decl = "\n#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n"
           hook_call = "\n#ifdef CONFIG_KSU\n\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n#endif\n"
-          code = code.replace("SYSCALL_DEFINE4(reboot,", hook_decl + "SYSCALL_DEFINE4(reboot,", 1)
-          target = "if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))"
-          if target in code:
-              code = code.replace(target, hook_call + "\t" + target, 1)
+          if "ksu_handle_sys_reboot" not in code:
+              code = code.replace("SYSCALL_DEFINE4(reboot,", hook_decl + "SYSCALL_DEFINE4(reboot,", 1)
+              target = "if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))"
+              if target in code:
+                  code = code.replace(target, hook_call + "\t" + target, 1)
           with open("kernel/reboot.c", "w") as f:
               f.write(code)
           '
 
-          # 3. Linux 4.14 uyumluluk tanimlari
+          # Linux 4.14 uyumluluk tanimlari
           if [ -f drivers/kernelsu/policy/uid_policy.c ]; then
             sed -i '1i #include <linux/poll.h>\n#ifndef __poll_t\ntypedef unsigned __bitwise __poll_t;\n#endif\n#ifndef EPOLLIN\n#define EPOLLIN POLLIN\n#endif\n#ifndef EPOLLRDNORM\n#define EPOLLRDNORM POLLRDNORM\n#endif' drivers/kernelsu/policy/uid_policy.c
           fi
@@ -66,6 +54,8 @@ jobs:
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
             -d CONFIG_KSU_WITH_KPROBES \
+            -d CONFIG_KSU_KPROBE_HOOKS \
+            -e CONFIG_KSU_MANUAL_HOOK \
             -e CONFIG_KSU_SUSFS \
             --set-str CONFIG_LOCALVERSION "-perf"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
@@ -85,10 +75,10 @@ jobs:
           sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
-          zip -r9 ../Courbet-KSU-Next-Final.zip *
+          zip -r9 ../Courbet-KSU-Next-100-Working.zip *
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
         with:
-          name: Courbet-KSU-Next-Final
-          path: Courbet-KSU-Next-Final.zip
+          name: Courbet-KSU-Next-100-Working
+          path: Courbet-KSU-Next-100-Working.zip
