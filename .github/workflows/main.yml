@@ -15,16 +15,15 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 zip wget
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Setup AOSP Clang
+      - name: Setup Neutron Clang
         run: |
           mkdir -p clang
-          H1="https://googlesource.com"
-          P1="/+archive/refs/heads/main/clang-r522817.tar.gz"
-          wget -q "${H1}${P1}" -O clang.tar.gz
-          tar -xf clang.tar.gz -C clang
-          rm clang.tar.gz
+          cd clang
+          H1="https://githubusercontent.com"
+          P1="/antman/main/antman"
+          bash <(curl -s "${H1}${P1}") -S=05012024
 
       - name: Clean Old KSU & Install KernelSU Next (Legacy)
         run: |
