@@ -12,43 +12,32 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Install Dependencies
+      - name: Install Dependencies & Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 zip wget zstd
-
-      - name: Setup Neutron Clang
-        run: |
-          mkdir -p clang
-          cd clang
-          H1="https://githubusercontent.com"
-          P1="/antman/main/antman"
-          bash <(curl -s "${H1}${P1}") -S=05012024
+          sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
       - name: Clean Old KSU & Install KernelSU Next (Legacy)
         run: |
           rm -rf KernelSU drivers/kernelsu
-          git checkout -- drivers/Kconfig drivers/Makefile fs/exec.c fs/open.c fs/read_write.c fs/stat.c kernel/reboot.c 2>/dev/null || true
-          H2="https://githubusercontent.com"
-          P2="/next/kernel/setup.sh"
-          curl -LSs "${H2}${P2}" | bash -s legacy
+          sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
+          git clone -b legacy --depth=1 https://github.com KernelSU
+          ln -sf ../KernelSU/kernel drivers/kernelsu
+          echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
+          echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
       - name: Configure Defconfig
         run: |
-          export PATH="$PWD/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/courbet-perf_defconfig
           ./scripts/config --file out/.config -e CONFIG_KSU -d CONFIG_KSU_WITH_KPROBES
 
       - name: Compile Kernel
         run: |
-          export PATH="$PWD/clang/bin:$PATH"
           make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb dtbo.img
 
       - name: Package with AnyKernel3
         run: |
-          H3="https://github.com"
-          P3="/AnyKernel3.git"
-          git clone --depth=1 "${H3}${P3}" AnyKernel3
+          git clone --depth=1 https://github.com AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
