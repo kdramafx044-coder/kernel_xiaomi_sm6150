@@ -28,6 +28,9 @@ jobs:
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           sed -i 's/\$(error -- KernelSU-Next: No hooks were defined.*)/\$(warning -- KernelSU-Next: Manual hooks forced)/g' drivers/kernelsu/Kbuild
+          if [ -f drivers/kernelsu/policy/uid_policy.c ]; then
+            sed -i '1i #include <linux/poll.h>\n#ifndef __poll_t\ntypedef unsigned __bitwise __poll_t;\n#endif' drivers/kernelsu/policy/uid_policy.c
+          fi
 
       - name: Configure Defconfig & Force Hooks
         run: |
