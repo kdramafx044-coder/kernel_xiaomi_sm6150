@@ -23,19 +23,24 @@ jobs:
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
           GH="https://github.com"
           REPO="/KernelSU-Next/KernelSU-Next.git"
-          git clone -b legacy_susfs --depth=1 "${GH}${REPO}" KernelSU || git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
+          git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
           ln -sf ../KernelSU/kernel drivers/kernelsu
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
-      - name: Configure Defconfig
+      - name: Configure Defconfig & Force Hooks
         run: |
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 courbet_defconfig
-          ./scripts/config --file out/.config \
-            -e CONFIG_KSU \
-            -e CONFIG_KSU_MANUAL_HOOK \
-            -d CONFIG_KSU_WITH_KPROBES \
-            -e CONFIG_KSU_SUSFS
+          ./scripts/config --file out/.config -e CONFIG_KSU -d CONFIG_KSU_WITH_KPROBES
+          for cfg in $(grep -oE 'KSU_[A-Z0-9_]*HOOK[A-Z0-9_]*' drivers/kernelsu/Kconfig | sort -u); do
+            echo "Aktif ediliyor: CONFIG_$cfg"
+            ./scripts/config --file out/.config -e "CONFIG_$cfg"
+          done
+          for cfg in $(grep -oE 'KSU_SUSFS[A-Z0-9_]*' fs/susfs.c include/linux/susfs*.h 2>/dev/null | sort -u); do
+            ./scripts/config --file out/.config -e "CONFIG_$cfg"
+          done
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+          grep -i "CONFIG_KSU" out/.config
 
       - name: Compile Kernel
         run: |
