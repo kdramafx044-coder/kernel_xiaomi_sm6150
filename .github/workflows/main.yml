@@ -1,4 +1,4 @@
-name: Build Courbet Kernel (Latest SuSFS + Stock Uname)
+name: Build Courbet Kernel (Safe SuSFS + Stock Identity)
 
 on:
   workflow_dispatch:
@@ -17,19 +17,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Update SuSFS (4.14) & Integrate KSU-Next
+      - name: Integrate KSU-Next (Keep Working Hooks & SuSFS)
         run: |
-          rm -rf KernelSU drivers/kernelsu susfs4ksu
+          rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
 
-          # 1. Simonpunk resmi kernel-4.14 SuSFS kaynaklarini cek ve guncelle
-          GL="https://gitlab.com"
-          SUS="/simonpunk/susfs4ksu.git"
-          git clone -b kernel-4.14 --depth=1 "${GL}${SUS}" susfs4ksu
-          cp -f susfs4ksu/kernel_patches/fs/* fs/ 2>/dev/null || true
-          cp -f susfs4ksu/kernel_patches/include/linux/* include/linux/ 2>/dev/null || true
-
-          # 2. KernelSU-Next (legacy_susfs veya legacy) kur
           GH="https://github.com"
           REPO="/KernelSU-Next/KernelSU-Next.git"
           git clone -b legacy_susfs --depth=1 "${GH}${REPO}" KernelSU || git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
@@ -37,7 +29,6 @@ jobs:
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
-          # 3. 5. Resmi Kanca (kernel/reboot.c)
           python3 -c '
           with open("kernel/reboot.c", "r") as f:
               code = f.read()
@@ -52,7 +43,6 @@ jobs:
               f.write(code)
           '
 
-          # 4. Linux 4.14 uyumluluk tanimlari
           if [ -f drivers/kernelsu/policy/uid_policy.c ]; then
             sed -i '1i #include <linux/poll.h>\n#ifndef __poll_t\ntypedef unsigned __bitwise __poll_t;\n#endif\n#ifndef EPOLLIN\n#define EPOLLIN POLLIN\n#endif\n#ifndef EPOLLRDNORM\n#define EPOLLRDNORM POLLRDNORM\n#endif' drivers/kernelsu/policy/uid_policy.c
           fi
@@ -83,14 +73,14 @@ jobs:
             -d CONFIG_LOCALVERSION_AUTO
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
-      - name: Compile Kernel (With Custom Date & Builder)
+      - name: Compile Kernel (Custom Date & Builder)
         run: |
           export KBUILD_BUILD_TIMESTAMP="Sat Aug 23 03:08:10 UTC 2025"
           export KBUILD_BUILD_USER="builder"
           export KBUILD_BUILD_HOST="buildhost"
           make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb
 
-      - name: Package with AnyKernel3 (Boot Only)
+      - name: Package Kernel & Matching SuSFS Module
         run: |
           GH="https://github.com"
           AK="/osm0sis/AnyKernel3.git"
@@ -101,10 +91,19 @@ jobs:
           sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
-          zip -r9 ../Courbet-KSU-Next-SuSFS-Final.zip *
+          zip -r9 ../Courbet-Kernel-Stock-Identity.zip *
+          cd ..
 
-      - name: Upload Kernel Zip
+          GL="https://gitlab.com"
+          SUS="/simonpunk/susfs4ksu.git"
+          git clone -b kernel-4.14 --depth=1 "${GL}${SUS}" susfs4ksu
+          cd susfs4ksu/ksu_module_susfs
+          zip -r9 ../../Matching-SuSFS-Module.zip *
+
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Courbet-KSU-Next-SuSFS-Final
-          path: Courbet-KSU-Next-SuSFS-Final.zip
+          name: Courbet-Final-Bundle
+          path: |
+            Courbet-Kernel-Stock-Identity.zip
+            Matching-SuSFS-Module.zip
