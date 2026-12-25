@@ -1,4 +1,4 @@
-name: Build Courbet Kernel (100% Working KSU-Next + SuSFS)
+name: Build Courbet Kernel (Latest SuSFS + Stock Uname)
 
 on:
   workflow_dispatch:
@@ -17,10 +17,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Integrate KSU-Next (All 5 Official Manual Hooks + SuSFS)
+      - name: Update SuSFS (4.14) & Integrate KSU-Next
         run: |
-          rm -rf KernelSU drivers/kernelsu
+          rm -rf KernelSU drivers/kernelsu susfs4ksu
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
+
+          # 1. Simonpunk resmi kernel-4.14 SuSFS kaynaklarini cek ve guncelle
+          GL="https://gitlab.com"
+          SUS="/simonpunk/susfs4ksu.git"
+          git clone -b kernel-4.14 --depth=1 "${GL}${SUS}" susfs4ksu
+          cp -f susfs4ksu/kernel_patches/fs/* fs/ 2>/dev/null || true
+          cp -f susfs4ksu/kernel_patches/include/linux/* include/linux/ 2>/dev/null || true
+
+          # 2. KernelSU-Next (legacy_susfs veya legacy) kur
           GH="https://github.com"
           REPO="/KernelSU-Next/KernelSU-Next.git"
           git clone -b legacy_susfs --depth=1 "${GH}${REPO}" KernelSU || git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
@@ -28,7 +37,7 @@ jobs:
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
-          # 5. Resmi Kanca: kernel/reboot.c icine ksu_handle_sys_reboot ekle (diger 4 kanca cekirdekte zaten mevcut)
+          # 3. 5. Resmi Kanca (kernel/reboot.c)
           python3 -c '
           with open("kernel/reboot.c", "r") as f:
               code = f.read()
@@ -43,12 +52,12 @@ jobs:
               f.write(code)
           '
 
-          # Linux 4.14 uyumluluk tanimlari
+          # 4. Linux 4.14 uyumluluk tanimlari
           if [ -f drivers/kernelsu/policy/uid_policy.c ]; then
             sed -i '1i #include <linux/poll.h>\n#ifndef __poll_t\ntypedef unsigned __bitwise __poll_t;\n#endif\n#ifndef EPOLLIN\n#define EPOLLIN POLLIN\n#endif\n#ifndef EPOLLRDNORM\n#define EPOLLRDNORM POLLRDNORM\n#endif' drivers/kernelsu/policy/uid_policy.c
           fi
 
-      - name: Configure Defconfig
+      - name: Configure Defconfig & Stock Identity
         run: |
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 courbet_defconfig
           ./scripts/config --file out/.config \
@@ -57,11 +66,28 @@ jobs:
             -d CONFIG_KSU_KPROBE_HOOKS \
             -e CONFIG_KSU_MANUAL_HOOK \
             -e CONFIG_KSU_SUSFS \
-            --set-str CONFIG_LOCALVERSION "-perf"
+            -e CONFIG_KSU_SUSFS_SUS_PATH \
+            -e CONFIG_KSU_SUSFS_SUS_MOUNT \
+            -e CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
+            -e CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
+            -e CONFIG_KSU_SUSFS_SUS_KSTAT \
+            -e CONFIG_KSU_SUSFS_TRY_UMOUNT \
+            -e CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT \
+            -e CONFIG_KSU_SUSFS_SPOOF_UNAME \
+            -e CONFIG_KSU_SUSFS_ENABLE_LOG \
+            -e CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+            -e CONFIG_KSU_SUSFS_SUS_MAP \
+            --set-str CONFIG_LOCALVERSION "-perf" \
+            -d CONFIG_LOCALVERSION_AUTO
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
-      - name: Compile Kernel
+      - name: Compile Kernel (With Custom Date & Builder)
         run: |
+          export KBUILD_BUILD_TIMESTAMP="Sat Aug 23 03:08:10 UTC 2025"
+          export KBUILD_BUILD_USER="builder"
+          export KBUILD_BUILD_HOST="buildhost"
           make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb
 
       - name: Package with AnyKernel3 (Boot Only)
@@ -75,10 +101,10 @@ jobs:
           sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
-          zip -r9 ../Courbet-KSU-Next-100-Working.zip *
+          zip -r9 ../Courbet-KSU-Next-SuSFS-Final.zip *
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
         with:
-          name: Courbet-KSU-Next-100-Working
-          path: Courbet-KSU-Next-100-Working.zip
+          name: Courbet-KSU-Next-SuSFS-Final
+          path: Courbet-KSU-Next-SuSFS-Final.zip
