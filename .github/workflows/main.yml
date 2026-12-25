@@ -17,7 +17,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Clean Old KSU & Check New KSU Hooks
+      - name: Clean Old KSU & Integrate Latest KSU-Next (Real Hook)
         run: |
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
@@ -27,5 +27,55 @@ jobs:
           ln -sf ../KernelSU/kernel drivers/kernelsu
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
-          echo "=== KBUILD ICINDE ARANAN YENI KANCALAR ==="
-          sed -n '180,235p' drivers/kernelsu/Kbuild
+
+          sed -i '/ksu_handle_/d' fs/stat.c fs/read_write.c fs/exec.c fs/open.c drivers/input/input.c 2>/dev/null || true
+
+          python3 -c '
+          with open("kernel/reboot.c", "r") as f:
+              code = f.read()
+          hook_decl = "\n#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n"
+          hook_call = "\n#ifdef CONFIG_KSU\n\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n#endif\n"
+          code = code.replace("SYSCALL_DEFINE4(reboot,", hook_decl + "SYSCALL_DEFINE4(reboot,", 1)
+          target = "if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))"
+          if target in code:
+              code = code.replace(target, hook_call + "\t" + target, 1)
+          with open("kernel/reboot.c", "w") as f:
+              f.write(code)
+          '
+
+          if [ -f drivers/kernelsu/policy/uid_policy.c ]; then
+            sed -i '1i #include <linux/poll.h>\n#ifndef __poll_t\ntypedef unsigned __bitwise __poll_t;\n#endif\n#ifndef EPOLLIN\n#define EPOLLIN POLLIN\n#endif\n#ifndef EPOLLRDNORM\n#define EPOLLRDNORM POLLRDNORM\n#endif' drivers/kernelsu/policy/uid_policy.c
+          fi
+
+      - name: Configure Defconfig
+        run: |
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 courbet_defconfig
+          ./scripts/config --file out/.config \
+            -e CONFIG_KSU \
+            -d CONFIG_KSU_WITH_KPROBES \
+            -e CONFIG_KSU_SUSFS \
+            --set-str CONFIG_LOCALVERSION "-perf"
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+
+      - name: Compile Kernel
+        run: |
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb
+
+      - name: Package with AnyKernel3 (Boot Only)
+        run: |
+          GH="https://github.com"
+          AK="/osm0sis/AnyKernel3.git"
+          git clone --depth=1 "${GH}${AK}" AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
+          sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
+          cd AnyKernel3
+          zip -r9 ../Courbet-KSU-Next-Final.zip *
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: Courbet-KSU-Next-Final
+          path: Courbet-KSU-Next-Final.zip
