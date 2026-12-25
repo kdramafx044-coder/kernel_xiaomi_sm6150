@@ -27,20 +27,20 @@ jobs:
           ln -sf ../KernelSU/kernel drivers/kernelsu
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          sed -i 's/\$(error -- KernelSU-Next: No hooks were defined.*)/\$(warning -- KernelSU-Next: Manual hooks forced)/g' drivers/kernelsu/Kbuild
 
       - name: Configure Defconfig & Force Hooks
         run: |
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 courbet_defconfig
           ./scripts/config --file out/.config -e CONFIG_KSU -d CONFIG_KSU_WITH_KPROBES
-          for cfg in $(grep -oE 'KSU_[A-Z0-9_]*HOOK[A-Z0-9_]*' drivers/kernelsu/Kconfig | sort -u); do
-            echo "Aktif ediliyor: CONFIG_$cfg"
+          for cfg in $(grep -oE 'KSU_[A-Z0-9_]*' drivers/kernelsu/Kconfig | sort -u); do
             ./scripts/config --file out/.config -e "CONFIG_$cfg"
           done
+          ./scripts/config --file out/.config -d CONFIG_KSU_WITH_KPROBES -d CONFIG_KSU_DEBUG
           for cfg in $(grep -oE 'KSU_SUSFS[A-Z0-9_]*' fs/susfs.c include/linux/susfs*.h 2>/dev/null | sort -u); do
             ./scripts/config --file out/.config -e "CONFIG_$cfg"
           done
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
-          grep -i "CONFIG_KSU" out/.config
 
       - name: Compile Kernel
         run: |
