@@ -1,0 +1,64 @@
+name: Build AlfaKernel Courbet (KSU-Next)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 zip wget
+
+      - name: Setup AOSP Clang
+        run: |
+          mkdir -p clang
+          H1="https://googlesource.com"
+          P1="/+archive/refs/heads/main/clang-r522817.tar.gz"
+          wget -q "${H1}${P1}" -O clang.tar.gz
+          tar -xf clang.tar.gz -C clang
+          rm clang.tar.gz
+
+      - name: Clean Old KSU & Install KernelSU Next (Legacy)
+        run: |
+          rm -rf KernelSU drivers/kernelsu
+          git checkout -- drivers/Kconfig drivers/Makefile fs/exec.c fs/open.c fs/read_write.c fs/stat.c kernel/reboot.c 2>/dev/null || true
+          H2="https://githubusercontent.com"
+          P2="/next/kernel/setup.sh"
+          curl -LSs "${H2}${P2}" | bash -s legacy
+
+      - name: Configure Defconfig
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/courbet-perf_defconfig
+          ./scripts/config --file out/.config -e CONFIG_KSU -d CONFIG_KSU_WITH_KPROBES
+
+      - name: Compile Kernel
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb dtbo.img
+
+      - name: Package with AnyKernel3
+        run: |
+          H3="https://github.com"
+          P3="/AnyKernel3.git"
+          git clone --depth=1 "${H3}${P3}" AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          cd AnyKernel3
+          zip -r9 ../AlfaKernel-Courbet-KSU-Next.zip *
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlfaKernel-Courbet-KSU-Next
+          path: AlfaKernel-Courbet-KSU-Next.zip
