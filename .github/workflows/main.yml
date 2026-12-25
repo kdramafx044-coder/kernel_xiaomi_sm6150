@@ -1,4 +1,4 @@
-name: Build AlfaKernel Courbet (KSU-Next)
+name: Build AlfaKernel Courbet (KSU-Next + SuSFS)
 
 on:
   workflow_dispatch:
@@ -17,27 +17,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Clean Old KSU & Install KernelSU Next (Legacy)
+      - name: Clean Old KSU & Install KernelSU Next (Legacy + SuSFS)
         run: |
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Kconfig drivers/Makefile
           GH="https://github.com"
           REPO="/KernelSU-Next/KernelSU-Next.git"
-          git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
+          git clone -b legacy_susfs --depth=1 "${GH}${REPO}" KernelSU || git clone -b legacy --depth=1 "${GH}${REPO}" KernelSU
           ln -sf ../KernelSU/kernel drivers/kernelsu
           echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
           echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
 
       - name: Configure Defconfig
         run: |
-          DEF=$(find arch/arm64/configs -name "*courbet*defconfig" | sed 's|arch/arm64/configs/||' | head -n 1)
-          echo "Bulunan Defconfig: $DEF"
-          if [ -n "$DEF" ]; then
-            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 "$DEF"
-          else
-            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/sdmsteppe-perf_defconfig vendor/xiaomi/sm6150-common.config vendor/xiaomi/courbet.config
-          fi
-          ./scripts/config --file out/.config -e CONFIG_KSU -d CONFIG_KSU_WITH_KPROBES
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 courbet_defconfig
+          ./scripts/config --file out/.config \
+            -e CONFIG_KSU \
+            -e CONFIG_KSU_MANUAL_HOOK \
+            -d CONFIG_KSU_WITH_KPROBES \
+            -e CONFIG_KSU_SUSFS
 
       - name: Compile Kernel
         run: |
@@ -53,10 +51,10 @@ jobs:
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
-          zip -r9 ../AlfaKernel-Courbet-KSU-Next.zip *
+          zip -r9 ../AlfaKernel-Courbet-KSU-Next-SuSFS.zip *
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
         with:
-          name: AlfaKernel-Courbet-KSU-Next
-          path: AlfaKernel-Courbet-KSU-Next.zip
+          name: AlfaKernel-Courbet-KSU-Next-SuSFS
+          path: AlfaKernel-Courbet-KSU-Next-SuSFS.zip
