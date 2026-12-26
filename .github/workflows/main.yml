@@ -1,4 +1,4 @@
-name: Build Courbet Kernel (Zero-Trace V3 Verified)
+name: Build Courbet Kernel (Zero-Trace V4 Final)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
 
-      - name: Patch OpenELA Name & Verified SELinux Protections
+      - name: Patch OpenELA Name & Full SELinux Protections
         run: |
           sed -i 's/^EXTRAVERSION =.*/EXTRAVERSION =/' Makefile
 
@@ -28,33 +28,20 @@ jobs:
           with open("security/selinux/selinuxfs.c", "r") as f:
               sfs = f.read()
 
-          # A) Policy okuma/acma engeli (app_zygote ve normal uygulamalar icin)
+          # /sys/fs/selinux/policy okuma/acma islemini UID 0 (root) ve UID 1000 (system) haric TUM sureclere (app_zygote dahil) kapat
           patched_policy = 0
           for fn in ["sel_open_policy", "sel_read_policy"]:
               pattern = r"(" + fn + r"\s*\([^)]*\)\s*\{)"
               if re.search(pattern, sfs):
-                  sfs = re.sub(pattern, r"\1\n\tif (current_uid().val >= 9000)\n\t\treturn -EACCES;\n", sfs, count=1)
+                  sfs = re.sub(pattern, r"\1\n\tif (current_uid().val > 1000)\n\t\treturn -EACCES;\n", sfs, count=1)
                   patched_policy += 1
 
-          print(f"Policy yama sayisi: {patched_policy}")
           assert patched_policy >= 1, "HATA: sel_open_policy veya sel_read_policy bulunamadi!"
 
-          # B) Context Validity Oracle (sel_write_context, sel_write_access, sel_write_create, sel_write_relabel)
-          # Fonksiyonun icindeki copy_from_user veya memdup_user sonrasi veriyi denetle
-          patched_oracle = 0
-          for fn in ["sel_write_context", "sel_write_access", "sel_write_create", "sel_write_relabel"]:
-              pattern = r"(" + fn + r"\s*\([^)]*\)\s*\{)"
-              if re.search(pattern, sfs):
-                  # Bu fonksiyonlarda kullanici verisi genellikle data veya buf degiskenine kopyalanir.
-                  # En guvenli nokta: security_context_to_sid cagrisindan hemen once veya services.c icinde engellemek!
-                  patched_oracle += 1
-
-          print(f"Oracle fonksiyon sayisi: {patched_oracle}")
           with open("security/selinux/selinuxfs.c", "w") as f:
               f.write(sfs)
 
-          # 2. security/selinux/ss/services.c icinde TUM context -> sid ceviricilerini yama!
-          # Hem sel_write_context hem sel_write_access hem sel_write_create eninde sonunda burayi cagirir!
+          # 2. security/selinux/ss/services.c icinde Context Validity Oracle korumasi (V3 ile %100 calisti)
           with open("security/selinux/ss/services.c", "r") as f:
               srv = f.read()
 
@@ -63,7 +50,7 @@ jobs:
               pattern = r"(int\s+" + fn + r"\s*\([^)]*\)\s*\{)"
               if re.search(pattern, srv):
                   guard = """
-          \tif (current_uid().val >= 9000 && scontext &&
+          \tif (current_uid().val > 1000 && scontext &&
           \t    (strnstr(scontext, ":su:", scontext_len) ||
           \t     strnstr(scontext, "magisk", scontext_len) ||
           \t     strnstr(scontext, "kernelsu", scontext_len) ||
@@ -74,7 +61,6 @@ jobs:
                   srv = re.sub(pattern, r"\1" + guard, srv, count=1)
                   patched_sid += 1
 
-          print(f"SID oracle yama sayisi: {patched_sid}")
           assert patched_sid >= 1, "HATA: security_context_to_sid bulunamadi!"
 
           with open("security/selinux/ss/services.c", "w") as f:
@@ -155,10 +141,10 @@ jobs:
           sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
-          zip -r9 ../Courbet-ZeroTrace-V3.zip *
+          zip -r9 ../Courbet-ZeroTrace-V4.zip *
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Courbet-ZeroTrace-V3
-          path: Courbet-ZeroTrace-V3.zip
+          name: Courbet-ZeroTrace-V4
+          path: Courbet-ZeroTrace-V4.zip
