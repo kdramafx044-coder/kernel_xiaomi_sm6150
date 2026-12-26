@@ -1,4 +1,4 @@
-name: Build Courbet Kernel (Safe SuSFS + Stock Identity)
+name: Build Courbet Kernel (Zero-Trace SELinux & Stock Uname)
 
 on:
   workflow_dispatch:
@@ -16,6 +16,61 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex git libelf-dev libssl-dev python3 zip wget zstd
+
+      - name: Patch OpenELA Name & SELinux Oracle Protections
+        run: |
+          # 1. Makefile icindeki -openela-rc1 yazisini temizle (Sadece 4.14.356-perf kalsin)
+          sed -i 's/^EXTRAVERSION =.*/EXTRAVERSION =/' Makefile
+
+          # 2. SELinux Context Validity Oracle & Policy Probe Korumasi
+          python3 -c '
+          import glob
+
+          # A) selinuxfs.c icinde /sys/fs/selinux/policy okumasini normal uygulamalar/isolated process icin engelle
+          with open("security/selinux/selinuxfs.c", "r") as f:
+              sfs = f.read()
+
+          policy_guard = """
+          \tif (current_uid().val >= 10000)
+          \t\treturn -EACCES;
+          """
+          if "sel_read_policy(" in sfs and "current_uid().val >= 10000" not in sfs:
+              idx = sfs.find("sel_read_policy(")
+              brace = sfs.find("{", idx)
+              if brace != -1:
+                  sfs = sfs[:brace+1] + policy_guard + sfs[brace+1:]
+
+          # Context validity sorgularinda (sel_write_context) u:r:su:s0 gizle
+          ctx_guard = """
+          \tif (current_uid().val >= 10000 && buf && (strstr(buf, ":su:") || strstr(buf, "magisk") || strstr(buf, "kernelsu")))
+          \t\treturn -EINVAL;
+          """
+          if "sel_write_context(" in sfs and "strstr(buf, \":su:\")" not in sfs:
+              idx = sfs.find("sel_write_context(")
+              brace = sfs.find("{", idx)
+              if brace != -1:
+                  sfs = sfs[:brace+1] + ctx_guard + sfs[brace+1:]
+
+          with open("security/selinux/selinuxfs.c", "w") as f:
+              f.write(sfs)
+
+          # B) security/selinux/ss/services.c icinde security_context_to_sid sorgularinda su/magisk maskelemesi
+          with open("security/selinux/ss/services.c", "r") as f:
+              srv = f.read()
+
+          sid_guard = """
+          \tif (current_uid().val >= 10000 && scontext && (strstr(scontext, ":su:") || strstr(scontext, "magisk") || strstr(scontext, "kernelsu")))
+          \t\treturn -EINVAL;
+          """
+          if "security_context_to_sid(" in srv and "strstr(scontext, \":su:\")" not in srv:
+              idx = srv.find("security_context_to_sid(")
+              brace = srv.find("{", idx)
+              if brace != -1:
+                  srv = srv[:brace+1] + sid_guard + srv[brace+1:]
+
+          with open("security/selinux/ss/services.c", "w") as f:
+              f.write(srv)
+          '
 
       - name: Integrate KSU-Next (Keep Working Hooks & SuSFS)
         run: |
@@ -80,7 +135,7 @@ jobs:
           export KBUILD_BUILD_HOST="buildhost"
           make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image.gz-dtb
 
-      - name: Package Kernel & Matching SuSFS Module
+      - name: Package with AnyKernel3 (Boot Only)
         run: |
           GH="https://github.com"
           AK="/osm0sis/AnyKernel3.git"
@@ -91,19 +146,10 @@ jobs:
           sed -i 's/BLOCK=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/BLOCK=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=auto;/g' AnyKernel3/anykernel.sh
           cd AnyKernel3
-          zip -r9 ../Courbet-Kernel-Stock-Identity.zip *
-          cd ..
+          zip -r9 ../Courbet-ZeroTrace-Final.zip *
 
-          GL="https://gitlab.com"
-          SUS="/simonpunk/susfs4ksu.git"
-          git clone -b kernel-4.14 --depth=1 "${GL}${SUS}" susfs4ksu
-          cd susfs4ksu/ksu_module_susfs
-          zip -r9 ../../Matching-SuSFS-Module.zip *
-
-      - name: Upload Artifacts
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Courbet-Final-Bundle
-          path: |
-            Courbet-Kernel-Stock-Identity.zip
-            Matching-SuSFS-Module.zip
+          name: Courbet-ZeroTrace-Final
+          path: Courbet-ZeroTrace-Final.zip
